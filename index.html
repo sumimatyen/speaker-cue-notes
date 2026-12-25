@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Speaker cue notes</title>
+<meta name="claude:search" content="A presenter's notes screen for a tablet: the script for the current slide in large type, a talk clock, and one big Next field that fills up as the slide's time runs out. It pings when it is time to move on, and names the slide to skip when the talk is running long. Paste or open any timed script. Also called a teleprompter, speaker notes, presenter view or rehearsal timer.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cue notes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>
+/* One ground, one accent. The Next field is the cue light: it fills quietly, floods with the accent for "next", and inverts for "skip". */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1320);--ink:light-dark(#1f1526,#f7f0f6);--dim:light-dark(#6b5f73,#b3a4bb);--rule:light-dark(#d9d0de,#46364f);--rest:light-dark(#ebe4ee,#2d2035);--fill:light-dark(#cbbcd3,#543f61);--hit:light-dark(#d4214e,#ff6684);--onhit:light-dark(#fff,#1b1320)}
+:root[data-theme=paper]{color-scheme:light;--bg:#fbf7ef;--ink:#211a17;--dim:#6f6259;--rule:#ddd2c4;--rest:#f0e7d8;--fill:#d8c6ab;--hit:#c1272d;--onhit:#fff}
+:root[data-theme=stage]{color-scheme:dark;--bg:#141114;--ink:#f5efe9;--dim:#b3a69e;--rule:#3d353b;--rest:#241f24;--fill:#4c3f49;--hit:#ff5c7a;--onhit:#1b0f14}
+:root[data-theme=contrast]{color-scheme:light;--bg:#fff;--ink:#000;--dim:#333;--rule:#000;--rest:#e6e6e6;--fill:#9a9a9a;--hit:#0033cc;--onhit:#fff}
+.seg[data-k=theme]{flex-wrap:wrap;justify-content:flex-end}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Atkinson Hyperlegible Next","Avenir Next",system-ui,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+:lang(zh-Hant){font-family:"Atkinson Hyperlegible Next","PingFang TC","Noto Sans CJK TC",sans-serif}
+:lang(ja){font-family:"Atkinson Hyperlegible Next","Hiragino Sans","Noto Sans CJK JP",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;border-radius:0;padding:0 12px;min-height:44px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--hit);outline-offset:-3px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#app{height:100%;display:grid;grid-template:"tools tools" auto "strip strip" auto "notes clock" auto "notes next" minmax(0,1fr) "notes foot" auto / minmax(0,1fr) clamp(280px,31vw,380px);padding-top:env(safe-area-inset-top,0px)}
+#tools{grid-area:tools;display:flex;align-items:center;padding:0 max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px))}
+#tools #name{flex:1;color:var(--dim);font-size:15px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px}
+#tools button{font-weight:600;white-space:nowrap}
+#tools #bPing{font-weight:500;color:var(--dim)}
+#strip{grid-area:strip;position:relative;height:22px;min-height:22px;padding:0;display:block;width:100%;border-bottom:1px solid var(--rule)}
+#segs{position:absolute;inset:0 auto 6px 0;display:flex;gap:2px}
+#segs i{flex:1 1 0;background:var(--rest);position:relative}
+#segs i.past{background:var(--fill)}#segs i.cut{flex:none!important;width:4px;background:none;border:1px solid var(--dim)}
+#segs i.now{background:var(--fill)}#segs i.now b{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+#mark{position:absolute;top:0;bottom:0;width:2px;margin-left:-2px;background:var(--hit)}
+</style>
+<div id="app">
+<div id="tools"><button id="bSlides">Slides</button><button id="bScripts">Script</button><span id="name"></span><button id="bPing" aria-pressed="true">Ping on</button><button id="bSet">Settings</button></div>
+<button id="strip" aria-label="Talk timeline. Opens the slide list."><span id="segs"></span><span id="mark"></span></button>
+
+<style>
+#notes{grid-area:notes;display:flex;flex-direction:column;padding:22px clamp(20px,3vw,44px) 0 max(clamp(20px,3vw,44px),env(safe-area-inset-left,0px))}
+#notes h1{margin:0 0 16px;font-size:36px;line-height:1.08;font-weight:700;letter-spacing:-.015em;display:flex;gap:.55em;align-items:baseline}
+#notes h1 #pg{color:var(--dim);font-size:19px;font-weight:600;letter-spacing:.04em;white-space:nowrap}
+#cue{margin:0 0 14px;padding-top:12px;border-top:2px solid var(--hit);font-size:24px;line-height:1.25;font-weight:700;color:var(--hit)}
+#text{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;font-size:30px;line-height:1.38;padding-bottom:12px}
+#text p{margin:0 0 .75em;max-width:36em}#text p:last-child{margin-bottom:0}
+#text .s{display:block;margin-bottom:.28em;text-wrap:pretty}
+#text .dir{color:var(--dim);font-style:italic}#text .ask{color:var(--dim);font-size:.72em;display:block;line-height:1.35}
+#mbar{display:flex;justify-content:space-between;border-top:1px solid var(--rule)}#mbar button{padding:0;font-weight:600;color:var(--hit)}#mbar #bAuto{color:var(--ink)}
+#clock{grid-area:clock;padding:14px max(20px,env(safe-area-inset-right,0px)) 10px 20px;border-left:1px solid var(--rule)}
+#time{font-size:clamp(72px,9.4vw,116px);line-height:.95;font-weight:600;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
+#time span{display:inline-block;width:.6em;text-align:center}#time i{font-style:normal;display:inline-block;width:.28em;text-align:center}
+#pace{margin:8px 0 2px;font-size:19px;line-height:1.3}#pace.late,#time.late{color:var(--hit)}
+#pace small{display:block;font-size:16px;color:var(--dim)}
+#ctl{display:flex;gap:4px;margin-left:-12px}#ctl button{font-weight:600}
+</style>
+<main id="notes"><h1><span id="pg"></span><span id="ttl"></span></h1><p id="cue" hidden></p><div id="text" tabindex="-1"></div><div id="mbar" hidden><button id="more">More below</button><button id="bAuto" aria-pressed="true"></button></div></main>
+<section id="clock" aria-label="Clock"><div id="time" role="timer"></div><p id="pace"></p><div id="ctl"><button id="bPause">Pause</button><button id="bEnd">End run</button></div></section>
+
+<style>
+#next{grid-area:next;position:relative;overflow:hidden;background:var(--rest);text-align:left;padding:18px 20px;display:flex;flex-direction:column;justify-content:flex-end;width:100%}
+#next>#bar{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p,0)*1%);background:var(--fill);transition:height .25s linear}
+#next>span{position:relative}
+#nk{font-size:17px;line-height:1.3;margin-bottom:auto;opacity:.72}
+#ns{font-size:24px;line-height:1.2;font-weight:600;margin-bottom:10px}#ns s{text-decoration-thickness:2px}
+#nn{font-size:clamp(52px,6.4vw,84px);line-height:1;font-weight:700;letter-spacing:-.02em}
+#nt{font-size:24px;line-height:1.2;margin-top:6px;overflow-wrap:anywhere}
+#next.go{background:var(--hit);color:var(--onhit)}#next.skip{background:var(--ink);color:var(--bg)}
+#next.go #bar,#next.skip #bar{display:none}
+#next.go #nk,#next.skip #nk{opacity:1}
+#next.go,#next.skip{animation:beat .45s ease-out 2}
+@keyframes beat{0%{opacity:.35}100%{opacity:1}}
+#foot{grid-area:foot;display:flex;border-left:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom,0px)}
+#foot button{flex:1;min-height:60px;font-weight:600;font-size:19px;text-align:left;padding:0 20px}
+#foot button+button{border-left:1px solid var(--rule)}
+#flash{position:fixed;inset:0;border:14px solid var(--hit);pointer-events:none;opacity:0;z-index:5}
+#flash.skip{border-color:var(--ink)}#flash.on{animation:fl 1.1s ease-out}@keyframes fl{0%,35%{opacity:1}100%{opacity:0}}
+@media (orientation:portrait),(max-width:760px){
+#app{grid-template:"tools tools" auto "strip strip" auto "clock clock" auto "notes notes" minmax(0,1fr) "foot next" clamp(132px,18vh,200px) / clamp(92px,18vw,150px) minmax(0,1fr)}
+#clock{border:0;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 20px;align-items:center;padding:10px 20px}
+#time{font-size:clamp(52px,11vw,96px)}#pace{margin:0}#ctl{flex-direction:column;margin:0;align-items:flex-end}
+#foot{flex-direction:column;border:0;border-top:1px solid var(--rule)}#foot button{padding:0 14px}#foot button+button{border-left:0;border-top:1px solid var(--rule)}
+#next{padding:14px 20px max(14px,env(safe-area-inset-bottom,0px))}#nn{font-size:clamp(38px,7vw,64px)}#ns,#nt{font-size:20px}#ns{margin-bottom:4px}
+#next>#bar{top:0;right:auto;height:auto;width:calc(var(--p,0)*1%);transition:width .25s linear}}
+@media (max-width:560px){#name{visibility:hidden}#tools button{padding:0 8px}#notes{padding-top:16px}#notes h1{font-size:27px;margin-bottom:12px}#notes h1 #pg{font-size:16px}#clock{padding:8px 16px;gap:0 12px}#pace{font-size:16px}#pace small{font-size:14px}#nt{font-size:17px}#ctl button{padding:0 4px}}
+@media (max-height:560px) and (orientation:landscape){#time{font-size:56px}#nn{font-size:40px}#nk,#pace{font-size:16px}#ns,#nt{font-size:18px}#foot button{min-height:46px}}
+</style>
+<button id="next"><span id="bar"></span><span id="nk"></span><span id="ns" hidden></span><span id="nn"></span><span id="nt"></span></button>
+<div id="foot"><button id="bBack">Back</button><button id="bAny" hidden></button></div>
+</div>
+<div id="flash"></div>
+
+<style>
+dialog{margin:0;border:0;border-right:1px solid var(--rule);padding:0;width:min(620px,100%);max-width:none;height:100%;max-height:none;background:var(--bg);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgb(20 10 25/.35)}
+dialog>header{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top,0px)) 12px 14px 24px;border-bottom:1px solid var(--rule)}
+dialog h2{margin:0;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.015em}dialog header button,.act{font-weight:700;color:var(--hit)}
+.in{padding:16px 24px calc(36px + env(safe-area-inset-bottom,0px))}
+.row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-bottom:1px solid var(--rule);min-height:72px}
+.row>div:first-child{flex:1;font-weight:600}.row small,.help{display:block;color:var(--dim);font-size:15px;line-height:1.4;font-weight:400}
+.help{max-width:62ch;margin:14px 0}
+.seg{display:flex;flex:none;gap:2px}.seg button{border-bottom:2px solid var(--rest);color:var(--dim);font-weight:500}.seg button[aria-pressed=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--hit)}
+#tNext,#tSkip{color:var(--hit);font-weight:700;border-bottom-color:transparent}
+.step{display:flex;align-items:center;flex:none}.step button{font-size:24px;width:48px;color:var(--dim)}.step output{min-width:88px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums;border-bottom:2px solid var(--rest);padding:10px 0}
+#sum{display:flex;gap:36px;padding:6px 0 20px;border-bottom:1px solid var(--rule)}#sum b{display:block;font-size:38px;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums}#sum span{color:var(--dim);font-size:14px;letter-spacing:.03em}
+.sl{display:grid;grid-template-columns:72px minmax(0,1fr) 52px 122px;align-items:center;border-bottom:1px solid var(--rule)}
+.sl>button{min-height:58px;padding:8px 0;text-align:left}.sl .go2{display:contents}.sl .n{color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}.sl .d{text-align:right;font-variant-numeric:tabular-nums}
+.sl .st{text-align:right;color:var(--dim);font-size:15px;line-height:1.2}.sl .st.set{color:var(--ink);font-weight:600}
+.sl.here{background:var(--rest)}.sl.out .t{text-decoration:line-through;color:var(--dim)}
+.sl button.t{overflow-wrap:anywhere}
+.rn{display:grid;grid-template-columns:72px minmax(0,1fr) 60px 70px;padding:9px 0;border-bottom:1px solid var(--rule)}.rn span:nth-child(n+3){text-align:right}.rn .n{color:var(--dim)}.rn .over{color:var(--hit);font-weight:700}
+#ed{width:100%;height:46vh;font-size:16px;line-height:1.5;padding:14px 0;border:0;border-block:1px solid var(--rule);border-radius:0;background:var(--bg);resize:vertical;margin:10px 0}
+.acts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-left:-12px}.lib button.pick{flex:1;text-align:left;padding:0}
+input[type=file]{max-width:100%;font-size:16px;margin:6px 0}
+@media (max-width:480px){.in{padding-inline:16px}.row{flex-wrap:wrap}.row>div:first-child{flex-basis:100%}.sl{grid-template-columns:58px minmax(0,1fr) 44px 92px}#sum{gap:18px}}
+</style>
+<dialog id="dSlides" aria-labelledby="h1a"><header><h2 id="h1a">Slides</h2><button data-close>Close</button></header><div class="in"><div id="sum"></div><p class="help">Tap a slide to jump to it. Tap the right column to change what happens when you run late. “Skip” always leaves the slide out, for ones you have hidden in the deck.</p><div id="list"></div></div></dialog>
+
+<dialog id="dSet" aria-labelledby="h2a"><header><h2 id="h2a">Settings</h2><button data-close>Close</button></header><div class="in">
+<div class="row"><div>Language <span lang="zh-Hant">語言</span></div><div class="seg" data-k="lang"><button data-v="en" lang="en">English</button><button data-v="zh" lang="zh-Hant">中文</button></div></div>
+<div class="row"><div>Theme</div><div class="seg" data-k="theme"><button data-v="auto">Auto</button><button data-v="paper">Paper</button><button data-v="stage">Stage</button><button data-v="contrast">Contrast</button></div></div>
+<div class="row"><div>Slot length</div><div class="step"><button data-n="slot" data-d="-60" aria-label="One minute shorter">−</button><output id="oSlot"></output><button data-n="slot" data-d="60" aria-label="One minute longer">+</button></div></div>
+<div class="row"><div>Slide times from<small id="bNote"></small></div><div class="seg" data-k="basis"><button data-v="len">Length</button><button data-v="script" data-t="b.script">Script</button><button data-v="last">Last run</button></div></div>
+<div class="row" id="rWpm"><div>Speaking rate<small>Words a minute. Chinese and Japanese are counted by character.</small></div><div class="step"><button data-n="wpm" data-d="-5" aria-label="Slower">−</button><output id="oWpm"></output><button data-n="wpm" data-d="5" aria-label="Faster">+</button></div></div>
+<div class="row"><div>Ping<small>The colour cue shows even with the sound off or the iPad on silent.</small></div><div class="seg" data-k="ping"><button data-v="off">Off</button><button data-v="soft">Soft</button><button data-v="loud">Loud</button></div></div>
+<div class="row"><div>Try the cues</div><div class="seg"><button id="tNext" data-t="t.next">Next</button><button id="tSkip" data-t="t.skip">Skip</button></div></div>
+<div class="row"><div>Text size</div><div class="step"><button data-n="size" data-d="-2" aria-label="Smaller text">−</button><output id="oSize"></output><button data-n="size" data-d="2" aria-label="Larger text">+</button></div></div>
+<div class="row"><div>Shrink long slides to fit<small>Down to 20. Turn this off for large text that scrolls.</small></div><div class="seg" data-k="fit"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+<div class="row"><div>Auto-scroll long slides<small>Moves in time with the cue. Hold a finger on the text to stop it.</small></div><div class="seg" data-k="auto"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+<div class="row"><div>One sentence per line</div><div class="seg" data-k="lines"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+<div class="row"><div>Preview at 10× speed<small>Runs the whole talk in about two minutes so you can see the cues. Nothing is saved.</small></div><button class="act" id="bFast">Start preview</button></div>
+<div class="row" id="rFull" hidden><div>Full screen</div><button class="act" id="bFull">Turn on</button></div>
+<p class="help" id="wake"></p><claude-share></claude-share>
+</div></dialog>
+
+<dialog id="dScripts" aria-labelledby="h3a"><header><h2 id="h3a">Script</h2><button data-close>Close</button></header><div class="in">
+<div id="lib" class="lib"></div>
+<p style="margin:20px 0 0"><label for="ed" id="edl">Edit the text</label></p>
+<textarea id="ed" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+<p class="help" id="chk" role="status"></p>
+<div class="acts"><button class="act" id="bSave">Save changes</button><button class="act" id="bNew">Save as a new script</button><button class="act" id="bTake">Copy text</button><button class="act" id="bBlank">Clear the box</button></div>
+<p class="help" id="where">Saved in this browser, on this device only. Safari can clear it if you don’t open this page for about a week, so keep a copy of your script somewhere else too.</p>
+<p style="margin:18px 0 0"><label for="fi">Or open a .md or .txt file</label><br><input type="file" id="fi" accept=".md,.txt,.markdown,text/*"></p>
+<div class="row" style="margin-top:14px;border-top:1px solid var(--rule)"><div>Script format<small>How to write slides, cuts, short versions and stage directions.</small></div><button class="act" id="bHelp">Open guide</button></div>
+</div></dialog>
+
+<style>
+#dHelp h3{margin:28px 0 6px;font-size:20px;line-height:1.2}#dHelp p{margin:8px 0;max-width:62ch}
+#dHelp pre{margin:8px 0;padding:14px 0;border-block:1px solid var(--rule);font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#dHelp code{font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.fm{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:4px 20px;padding:12px 0;border-bottom:1px solid var(--rule)}
+@media (max-width:520px){.fm{grid-template-columns:minmax(0,1fr)}}
+</style>
+<dialog id="dHelp" aria-labelledby="h5a"><header><h2 id="h5a">Script format</h2><button data-close>Close</button></header><div class="in"><div data-l="en" lang="en">
+<p>A script is one plain text or Markdown file. Each slide is a bold line with its start time and page, followed by what you say.</p>
+<pre class="ex"># Talk title
+
+Notes to yourself go here. The page ignores them.
+
+---
+
+**[0:00] p.1 Title**
+What you say on this slide.
+
+**[0:30] p.2 Background** **[TRIM 2 — one example only]**
+More to say. *[Point at the left column.]*
+[Only if asked: the longer reason.]
+
+**[1:45] p.3–4 Extra data** **[CUT 1 — hide slide]**
+*[Read two lines from the screen.]*
+
+**[2:15] p.5 References** — leave up for questions.</pre>
+<div class="acts"><button class="act" data-ex>Copy example</button></div>
+<h3>Slide lines</h3>
+<div class="fm"><code>**[1:45] p.3 Title**</code><span>Starts a slide. The time is when the slide begins, counted from the start of the talk. The page number is the one in your deck, and each number appears once.</span></div>
+<div class="fm"><code>p.3–4</code><span>One set of notes for two pages.</span></div>
+<div class="fm"><code>** — leave up</code><span>Words after the closing ** show as a direction, not as speech.</span></div>
+<div class="fm"><code>---</code><span>Ends the slide above. A heading does the same. Anything after it is ignored until the next slide line, so you can keep notes in the file.</span></div>
+<h3>What to do when you run late</h3>
+<div class="fm"><code>**[CUT 1 — why]**</code><span>This slide can be skipped.</span></div>
+<div class="fm"><code>**[TRIM 2 — what to keep]**</code><span>This slide can be shortened. The words after the dash appear on stage as “Short version”, so write what to keep.</span></div>
+<div class="fm"><code>**[KEEP — why]**</code><span>A note to yourself. It changes nothing.</span></div>
+<p>Put the tag on the slide line. Number cuts and short versions together in one list: 1 is dropped first, and no number is used twice.</p>
+<h3>Inside the notes</h3>
+<div class="fm"><code>*[Point at the chart.]*</code><span>A stage direction. It isn’t counted as speech. Use one on any slide where you read from the screen, or the page will think you have nothing to say there.</span></div>
+<div class="fm"><code>[Only if asked: …]</code><span>An aside, shown small and not counted. Don’t put square brackets around words you will say.</span></div>
+<div class="fm"><code>*word* &nbsp; **word**</code><span>Stress and bold.</span></div>
+<div class="fm"><span>New line</span><span>A new paragraph. Each sentence is put on its own line for you, and you can turn that off in Settings.</span></div>
+<h3>How time is worked out</h3>
+<p>By default a slide gets the time it takes to say its words at your speaking rate, plus 2 seconds. Chinese and Japanese count at 4.5 characters a second, and each digit in a number counts as a word. A slide with a stage direction gets at least its written time, or 30 seconds without one. A short version saves a third.</p>
+<p>In Settings you can use the written times instead, or the times from your last run. Times are optional, but use them on every slide or on none.</p>
+<p>About 170 words fit on one iPad screen. Longer slides scroll by themselves, in time with the cue.</p>
+</div><div data-l="zh" lang="zh-Hant">
+<p>講稿是一份純文字或 Markdown 檔。每張投影片以一行粗體開頭，寫上開始時間和頁碼，下面就是你要說的話。</p>
+<pre class="ex"># 演講標題
+
+這裡可以寫給自己看的筆記，頁面不會顯示。
+
+---
+
+**[0:00] p.1 標題**
+這張投影片要說的話。
+
+**[0:30] p.2 背景** **[TRIM 2 — 只講一個例子]**
+更多內容。*[指向左欄。]*
+[有人問才說：比較長的解釋。]
+
+**[1:45] p.3–4 補充資料** **[CUT 1 — 隱藏這張]**
+*[照著螢幕唸兩行。]*
+
+**[2:15] p.5 參考資料** — 問答時留在畫面上。</pre>
+<div class="acts"><button class="act" data-ex>複製範例</button></div>
+<h3>投影片標題行</h3>
+<div class="fm"><code>**[1:45] p.3 標題**</code><span>開始一張新的投影片。時間是這張開始的時間，從演講開始算起。頁碼跟簡報一致，每個頁碼只出現一次。</span></div>
+<div class="fm"><code>p.3–4</code><span>兩頁共用一份講稿。</span></div>
+<div class="fm"><code>** — 留在畫面上</code><span>寫在結尾 ** 後面的字會當成提示，不算要說的話。</span></div>
+<div class="fm"><code>---</code><span>結束上一張投影片，一般標題也有同樣效果。在下一個標題行之前的內容都不會顯示，可以用來放筆記。</span></div>
+<h3>時間不夠時怎麼辦</h3>
+<div class="fm"><code>**[CUT 1 — 原因]**</code><span>這張可以跳過。CUT 要用英文。</span></div>
+<div class="fm"><code>**[TRIM 2 — 要保留什麼]**</code><span>這張可以精簡。破折號後面的字會在台上顯示為「精簡版」，所以請寫要保留的內容。TRIM 要用英文。</span></div>
+<div class="fm"><code>**[KEEP — 原因]**</code><span>寫給自己看的備註，沒有作用。</span></div>
+<p>標記要寫在標題行。跳過和精簡共用同一組編號：1 最先捨棄，號碼不能重複。</p>
+<h3>講稿內容</h3>
+<div class="fm"><code>*[指向圖表。]*</code><span>動作提示，不算進說話時間。要照螢幕唸的投影片請加上一個，否則頁面會以為這張沒有話要說。</span></div>
+<div class="fm"><code>[有人問才說：…]</code><span>補充說明，以小字顯示，不算時間。要說出口的話不要放進方括號。</span></div>
+<div class="fm"><code>*字* &nbsp; **字**</code><span>強調和粗體。</span></div>
+<div class="fm"><span>換行</span><span>新的段落。每個句子會自動排成一行，可以在設定裡關掉。</span></div>
+<h3>時間怎麼算</h3>
+<p>預設按字數估算：中文和日文每秒 4.5 個字，英文照你設定的語速，數字每一位算一個字，每張再加 2 秒。有動作提示的投影片至少用你寫的時間，沒寫就算 30 秒。精簡版省下三分之一。</p>
+<p>也可以在設定裡改用你寫的時間，或上次實際講的時間。時間可以不寫，但要嘛每張都寫，要嘛都不寫。</p>
+<p>太長的投影片會配合時間自動捲動。</p>
+</div><p class="help" id="exMsg" role="status"></p></div></dialog>
+
+<dialog id="dRun" aria-labelledby="h4a"><header><h2 id="h4a">Run finished</h2><button data-close>Close</button></header><div class="in"><div id="sum" class="rsum" style="display:flex;gap:28px;padding:14px 0 16px"></div><div class="acts" id="rActs"><button class="act" id="bUse">Pace by these times</button><button class="act" id="bCopy">Copy script with these times</button><button class="act" id="bDrop">Discard this run</button></div><p class="help" id="rMsg" role="status"></p><textarea id="cp" readonly hidden style="width:100%;height:160px;font-size:16px"></textarea><div id="rlist"></div></div></dialog>
+
+<script type="text/plain" id="sample">
+# Sample talk: how to use this page
+
+This is a made-up sample. Tap Script to replace it with your own. To see slides being skipped, set the slot length to 2:00 in Settings.
+
+---
+
+**[0:00] p.1 Welcome**
+Hello, and welcome to a talk that doesn't exist.
+You're reading it from a page that keeps time for you. I'll show you what it does by using it.
+
+**[0:20] p.2 The Next button** **[TRIM 3 — it fills up, then turns pink]**
+The big button is the only thing you need to watch.
+It fills up while you talk. When it's full, it turns pink and pings once, and that means it's time to move on.
+If you keep talking anyway, it waits a little and pings again. After that it leaves you alone.
+You can go early whenever you like. The page works out the rest of the talk again each time you tap.
+
+**[1:00] p.3 Reading from the slide** **[CUT 1 — hide slide]**
+*[Point at the screen and read two lines aloud.]*
+
+**[1:30] p.4 Running late**
+This is the part it's really for.
+When the talk is going to run over, the page picks a slide to drop. The button changes colour, pings twice and tells you which one to skip.
+You decide the order beforehand, so you never have to choose while people are looking at you.
+[Only if asked: "Show" next to the Back button brings a skipped slide back.]
+
+**[2:05] p.5 Other languages** **[CUT 2 — hide slide]**
+Quotes stay in their own script. 「你好，多謝你嚟聽。」 That's Cantonese for "hello, thanks for coming".
+Chinese and Japanese are timed by the character, because counting words doesn't work for them.
+
+**[2:30] p.6 Rehearse once**
+Run through it out loud before the day.
+The page remembers how long each slide really took, and you can pace the next run by those times.
+
+**[2:50] p.7 Goodbye**
+That's everything. Tap Script, paste your own talk, and delete this one from your mind.
+
+**[3:05] p.8 Thank you** — leave up for questions.
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=s=>{const n=s<0;s=Math.round(Math.abs(s));return(n?'−':'')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const SAMPLE=$('sample').textContent.trim(),SID='sample';
+
+/* ---------- Chinese. Keys are the English text, or the data-t name where one word has two meanings ---------- */
+const ZH={
+', ':'，',': ':'：','.':'。','Slides':'投影片','Script':'講稿','Settings':'設定','Ping on':'提示音開','Ping off':'提示音關','Pause':'暫停','Resume':'繼續','End run':'結束','Back':'上一張','Close':'關閉',
+'More below':'下面還有','Back to top':'回到開頭','Auto-scroll on':'自動捲動開','Auto-scroll off':'自動捲動關','Clock':'計時','Talk timeline. Opens the slide list.':'演講時間軸，點一下打開投影片列表。',
+'Tap a slide to jump to it. Tap the right column to change what happens when you run late. “Skip” always leaves the slide out, for ones you have hidden in the deck.':'點投影片就會切換到那一張。點右欄可以改變時間不夠時的做法。已經在簡報裡隱藏的投影片，請設成「一律跳過」。',
+'Language':'Language','Theme':'主題','Auto':'自動','Paper':'紙面','Stage':'舞台','Contrast':'高對比','Slot length':'演講時間','One minute shorter':'減少一分鐘','One minute longer':'增加一分鐘','Slide times from':'每張的時間依據','Length':'字數','b.script':'講稿時間','Last run':'上次',
+'Speaking rate':'英文語速','Words a minute. Chinese and Japanese are counted by character.':'每分鐘的英文字數。中文和日文固定按每秒 4.5 個字計算。','Slower':'慢一點','Faster':'快一點',
+'Ping':'提示音','The colour cue shows even with the sound off or the iPad on silent.':'關掉聲音或 iPad 靜音時，顏色提示還是會出現。','Off':'關','Soft':'輕聲','Loud':'大聲','On':'開',
+'Try the cues':'試試提示','t.next':'下一張','t.skip':'跳過','Text size':'字體大小','Smaller text':'縮小','Larger text':'放大',
+'Shrink long slides to fit':'長講稿自動縮小','Down to 20. Turn this off for large text that scrolls.':'最小縮到 20。想用大字捲動的話，請關掉。',
+'Auto-scroll long slides':'長講稿自動捲動','Moves in time with the cue. Hold a finger on the text to stop it.':'配合這張的時間捲動。手指按住文字就會停下。','One sentence per line':'一句一行',
+'Preview at 10× speed':'10 倍速預覽','Runs the whole talk in about two minutes so you can see the cues. Nothing is saved.':'快速跑完整場演講，看看提示長什麼樣子。不會儲存任何紀錄。','Start preview':'開始預覽','Full screen':'全螢幕','Turn on':'開啟',
+'Edit the text':'編輯內容','Save changes':'儲存修改','Save as a new script':'另存為新講稿','Copy text':'複製全文','Clear the box':'清空','Or open a .md or .txt file':'或開啟 .md、.txt 檔案',
+'Script format':'講稿格式','How to write slides, cuts, short versions and stage directions.':'投影片、跳過、精簡版和動作提示的寫法。','Open guide':'看說明',
+'Saved in this browser, on this device only. Safari can clear it if you don’t open this page for about a week, so keep a copy of your script somewhere else too.':'只存在這台裝置的這個瀏覽器裡。如果大約一週沒打開這個頁面，Safari 可能會清掉，所以請另外留一份講稿。',
+'Saved to this page on your claude.ai account, so your other devices get it too.':'存在你 claude.ai 帳號的這個頁面裡，其他裝置也看得到。',
+'Run finished':'講完了','Pace by these times':'之後用這些時間','Copy script with these times':'複製加上新時間的講稿','Discard this run':'捨棄這次紀錄',
+'Paused. ':'已暫停。','10× preview. ':'10 倍速預覽。','{0} left':'剩 {0}','{0} over':'超過 {0}','Slot {0}':'演講時間 {0}','Ends about {0}':'預計 {0} 結束','Ends about {0}, {1} over':'預計 {0} 結束，超過 {1}',
+'Start':'開始','from {0}':'從 {0} 開始','Clock starts at 0:00':'從 0:00 開始計時','This page can’t keep the screen on here. Set Auto-Lock to Never before you start.':'這個頁面無法讓螢幕保持開啟。開始前請把「自動鎖定」設成「永不」。',
+'Last slide':'最後一張','Finish':'結束','Stops the clock':'停止計時','Time to move on':'該換下一張了','{0} over here':'這張超過 {0}','{0} left here':'這張剩 {0}','Skip {0}':'跳過 {0}','this one':'這張','Show {0}':'還是講 {0}',
+'Short version':'精簡版','Short version: {0}':'精簡版：{0}','total':'總時間','over the slot':'超過時間','against the slot':'與演講時間相差','slides shown':'張投影片',
+'This was a 10× preview, so its times were not saved.':'這是 10 倍速預覽，沒有儲存時間。','Saved as your last run. The second column is time over or under the cue.':'已存成上次紀錄。最右欄是比提示多或少的時間。',
+'every slide':'全部講完','on course to end':'預計結束','with cuts':'跳過後','slot':'演講時間','Keep':'保留','s.skip':'一律跳過','Shorten if late':'來不及就精簡','Skip if late':'來不及就跳過','{0}: {1}. Tap to change.':'{0}：{1}。點一下更改。',
+'Estimated from how much there is to say.':'按講稿長度估算。','The gaps between the times written in the script.':'用講稿裡寫的時間。','What you actually took, {0} slides timed.':'上次實際講的時間，共 {0} 張。',
+'{0} slides':'{0} 張投影片','{0} slide':'{0} 張投影片','open now':'使用中','Restore original':'還原','Delete':'刪除','Tap again to delete':'再點一次刪除','The clock is running. Tap again to stop it and switch.':'正在計時。再點一次就會停止並切換。',
+'{0} with times':'{0} 張有時間','no times, so length is used':'沒有寫時間，改用字數估算','{0} that can be cut or shortened':'{0} 張可以跳過或精簡','No slides found yet. The script format guide below shows how to write them.':'還沒找到投影片。寫法請看下面的「講稿格式」。',
+'Copied.':'已複製。','Copying was blocked. The text is selected, so you can copy it from here.':'無法自動複製。文字已選取，可以直接複製。','Copying was blocked. The text is selected below, so you can copy it from there.':'無法自動複製。下面的文字已選取，可以直接複製。',
+'Copied. Paste it into the Script box and change the words.':'已複製。貼到講稿的編輯框裡，再改成你的內容。',
+'The cues now follow these times. Slides you did not reach are estimated at the same speed.':'之後的提示會照這些時間。沒講到的投影片會用同樣的速度估算。',
+'This page is keeping the screen awake.':'這個頁面會讓螢幕保持開啟。','This page cannot keep the screen awake here. Before you present, set Auto-Lock to Never in the iPad’s Settings, under Display & Brightness.':'這個頁面無法讓螢幕保持開啟。上台前，請到 iPad「設定」的「螢幕顯示與亮度」，把「自動鎖定」設成「永不」。',
+'No slides found':'找不到投影片','Tap Script at the top to paste one.':'點上方的「講稿」貼上一份。','Untitled script':'未命名講稿'};
+const T=(k,...a)=>((S.lang=='zh'?ZH[k]:null)??k).replace(/\{(\d)\}/g,(m,i)=>a[i]);
+// Fixed text in the page: remember the English once, then swap it in place.
+const FIX=[];{const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const e=n.parentElement,k=n.nodeValue.trim();if(!k||e.closest('script,style,[data-l],textarea'))continue;const key=e.dataset.t||k;if(ZH[key])FIX.push([n,key,k])}}
+const FIXA=[...document.querySelectorAll('[aria-label]')].map(e=>[e,e.getAttribute('aria-label')]);
+function words(){
+  for(const[n,k,en]of FIX){const v=S.lang=='zh'?ZH[k]:en;if(n.nodeValue.trim()!==v)n.nodeValue=n.nodeValue.replace(n.nodeValue.trim(),()=>v)}
+  for(const[e,k]of FIXA)e.setAttribute('aria-label',T(k));
+  document.documentElement.lang=S.lang=='zh'?'zh-Hant':'en';document.querySelectorAll('[data-l]').forEach(e=>e.hidden=e.dataset.l!=S.lang);
+}
+
+/* ---------- script parsing ---------- */
+const TAG=/\[(CUT|KEEP|TRIM)\s*(\d+)?\s*[—–:-]*\s*([^\]]*)\]/gi;
+function head(line,loose){
+  let t=line.trim();if(!t)return null;
+  const marked=/^(#|\*\*|\[)/.test(t);if(!marked)return null;
+  t=t.replace(/^#+\s*/,'');
+  // Anything after the closing ** that is not a tag is a stage direction, such as "leave up for Q&A".
+  let after='';const bold=t.match(/^\*\*(.+?)\*\*(.*)$/);let core=t;
+  if(bold){core=bold[1];after=bold[2]}
+  const tags=[...t.matchAll(TAG)].map(m=>({k:m[1].toUpperCase(),n:m[2]?+m[2]:null,why:m[3].trim()}));
+  core=core.replace(TAG,'').replace(/\*\*/g,'').trim();after=after.replace(TAG,'').replace(/\*\*/g,'').replace(/^[\s—–:-]+/,'').trim();
+  const m=core.match(/^\[?(\d{1,3}):(\d\d)\]?\s*(.*)$/),at=m?+m[1]*60+ +m[2]:null;if(m)core=m[3];
+  const p=core.match(/^(?:p\.?|slide|page)\s*(\d+(?:\s*[–-]\s*\d+)?)\b[\s.:—-]*(.*)$/i);
+  if(!m&&!p&&!loose)return null;
+  return{at,pg:p?p[1].replace(/\s/g,''):null,title:(p?p[2]:core)||'Untitled',tags,after};
+}
+function parse(src){
+  const L=src.replace(/\r/g,'').split('\n');let title='',out=[],cur=null;
+  const t0=L.find(l=>/^#\s+/.test(l)&&!head(l));if(t0)title=t0.replace(/^#\s+/,'').trim();
+  const strict=L.some(l=>head(l));
+  for(const l of L){
+    const h=strict?head(l):(/^#{2,4}\s/.test(l)?head(l,true):null);
+    if(h){cur={...h,body:[]};out.push(cur);continue}
+    if(/^\s*(---+|\*\*\*+)\s*$/.test(l)||/^#{1,6}\s/.test(l)){if(strict)cur=null;continue}
+    if(cur&&l.trim())cur.body.push(l.trim());
+  }
+  out.forEach((s,i)=>{
+    s.pg=s.pg||String(i+1);s.key='p.'+s.pg;
+    const dir=s.body.some(b=>/\*\[/.test(b)),said=s.body.join(' ').replace(/\*\[.*?\]\*|\[[^\]]*\]/g,'');
+    s.cjk=(said.match(/[\u3040-\u30ff\u3105-\u312f\u3400-\u9fff]/g)||[]).length;
+    s.words=(said.match(/[A-Za-z\u00c0-\u024f0-9][\w.,%'’-]*/g)||[]).reduce((a,w)=>a+Math.max(1,(w.match(/\d/g)||[]).length),0);
+    s.dir=dir;s.by=out[i+1]?.at!=null&&s.at!=null?Math.max(0,out[i+1].at-s.at):null;
+    const c=s.tags.find(t=>t.k!='KEEP');s.kind=c?(c.k=='TRIM'?'trim':'cut'):null;s.why=c?.why||'';s.rank=c?(c.n??50+i/100):100+i;
+  });
+  return{title:title||T('Untitled script'),s:out};
+}
+
+/* ---------- saved things ---------- */
+const DEF={theme:'auto',slot:1200,basis:'len',wpm:125,ping:'soft',size:30,fit:'1',lines:'1',auto:matchMedia('(prefers-reduced-motion:reduce)').matches?'0':'1',lang:/^zh/i.test(navigator.language)?'zh':'en'};
+let S={...DEF,...load('cue.set',{})},lib=load('cue.lib',null)||{cur:SID,scripts:{}};
+if(lib.scripts['la-final']&&lib.scripts['la-final'].text==null){delete lib.scripts['la-final'];if(lib.cur=='la-final')lib.cur=SID;save('cue.lib',lib)}
+if(!lib.scripts[SID])lib.scripts[SID]={id:SID,updated:0};
+if(!lib.scripts[lib.cur])lib.cur=SID;
+let doc,R,colx=null,wantSync=new Set;
+const me=()=>lib.scripts[lib.cur],src=s=>s.text??SAMPLE,keepS=()=>save('cue.set',S);
+function touch(id){const s=lib.scripts[id];s.updated=Date.now();save('cue.lib',lib);wantSync.add(id);clearTimeout(touch.t);touch.t=setTimeout(push,700)}
+async function push(){if(!colx)return;for(const id of[...wantSync]){wantSync.delete(id);const s=lib.scripts[id];if(!s)continue;try{const{synced,...d}=s;await colx.db.doc('scripts/'+id).set(JSON.parse(JSON.stringify(d)));s.synced=true;save('cue.lib',lib)}catch{}}}
+function fresh(speed=1){return{on:false,paused:false,acc:0,t0:0,speed,i:0,enter:0,spent:{},tgts:{},tgt:0,passed:[],auto:[],trim:[],short:false,rung:0,rangSkip:false}}
+function open(){doc=parse(src(me()));if(!doc.s.length)doc.s=[{pg:'1',key:'p.1',title:T('No slides found'),body:[T('Tap Script at the top to paste one.')],tags:[],words:0,cjk:0,by:0,rank:100}]}
+
+/* ---------- time ---------- */
+const now=()=>R.on?(R.paused?R.acc:R.acc+(Date.now()-R.t0)/1000*R.speed):0;
+const here=()=>(R.spent[R.i]||0)+(R.on?now()-R.enter:0);
+function est(s){if(!s.words&&!s.cjk&&!s.dir)return 0;const e=s.words/S.wpm*60+s.cjk/4.5+2;return s.dir?Math.max(e,s.by??30):e}
+function ratio(){const l=me().last||{};let a=0,b=0;for(const s of doc.s)if(l[s.key]){a+=l[s.key];b+=est(s)}return b?a/b:1}
+function raw(j){const s=doc.s[j];if(S.basis=='script'&&s.by!=null)return s.by;if(S.basis=='last'){const l=me().last||{};return l[s.key]??est(s)*raw.q}return est(s)}
+raw.q=1;
+const st=j=>me().st?.[doc.s[j].key]??(doc.s[j].kind?'long':'keep');
+const dur=j=>raw(j)*(R.trim.includes(j)||(j==R.i&&R.short)?2/3:1);
+function calc(limit){
+  const sk=[],tr=[];let end=now()+Math.max(0,raw(R.i)*(R.short?2/3:1)-here());const c=[];
+  for(let j=R.i+1;j<doc.s.length;j++){const x=st(j);if(x=='skip'||R.spent[j]>2)continue;end+=raw(j);if(x=='long')c.push(j)}
+  c.sort((a,b)=>doc.s[a].rank-doc.s[b].rank);
+  for(const j of c){if(end<=limit)break;if(doc.s[j].kind=='trim'){tr.push(j);end-=raw(j)/3}else{sk.push(j);end-=raw(j)}}
+  return{sk,tr,end};
+}
+const uni=(a,b)=>[...new Set([...a,...b])];
+function plan(entering){
+  const A=calc(S.slot);let sk,tr;
+  if(entering){const B=calc(S.slot-10);sk=uni(A.sk,R.auto.filter(j=>B.sk.includes(j)));tr=uni(A.tr,R.trim.filter(j=>B.tr.includes(j)))}
+  else{sk=uni(A.sk,R.auto.filter(j=>j>R.i));tr=uni(A.tr,R.trim.filter(j=>j>R.i))}
+  R.auto=sk;R.trim=tr;
+}
+const out=j=>st(j)=='skip'||R.auto.includes(j);
+const nextOf=i=>{for(let j=i+1;j<doc.s.length;j++)if(!out(j))return j;return -1};
+const prevOf=i=>{for(let j=i-1;j>=0;j--)if(R.spent[j]||!(out(j)||R.passed.includes(j)))return j;return -1};
+function finish(){let e=now()+Math.max(0,dur(R.i)-here());for(let j=R.i+1;j<doc.s.length;j++)if(!out(j)&&!(R.spent[j]>2))e+=dur(j);return e}
+function enter(j,quiet){
+  if(R.on)R.spent[R.i]=here();
+  R.short=R.trim.includes(j);R.i=j;R.enter=now();plan(true);
+  const left=finish()-now(),room=S.slot-now(),f=left>0?Math.min(1,Math.max(.7,room/left)):1;
+  R.tgt=dur(j)>0?Math.max(5,dur(j)*f):0;R.tgts[j]=R.tgt;R.rung=here()>=R.tgt?2:0;R.rangSkip=false;
+  keepRun();slide();if(R.on&&R.short&&!quiet)ring('skip');
+}
+const keepRun=()=>save('cue.run',R.on?{...R,id:lib.cur}:null);
+
+/* ---------- ping ---------- */
+let ac;
+function audio(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state!='running')ac.resume()}catch{}}
+function tone(f,at,v){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.32);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.35)}
+function ring(kind){
+  const f=$('flash');f.className='';void f.offsetWidth;f.className='on '+kind;
+  if(S.ping=='off')return;audio();if(!ac)return;const v=S.ping=='loud'?.4:.1;
+  if(kind=='skip'){tone(660,0,v);tone(990,.16,v)}else tone(880,0,v);
+}
+
+/* ---------- drawing ---------- */
+const JA=/[\u3040-\u30ff]|[学絵気対応読]/;
+function cjk(h){return h.replace(/[\u3000-\u30ff\u3105-\u312f\u3400-\u9fff\uff00-\uffef]+/g,m=>`<span lang="${JA.test(m)?'ja':'zh-Hant'}">${m}</span>`)}
+function inline(t){
+  return cjk(esc(t).replace(/\\([~*_])/g,'$1')).replace(/\*\[(.+?)\]\*/g,'<span class="dir">$1</span>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<em>$1</em>').replace(/\[(.+?)\]/g,'<span class="ask">$1</span>');
+}
+function cutUp(t){
+  const r=[];let a=0,d=0;
+  for(let i=0;i<t.length;i++){const c=t[i];if('[「『（('.includes(c))d++;if(']」』）)'.includes(c))d=Math.max(0,d-1);
+    if(!'.?!。？！]'.includes(c)||d)continue;let e=i+1;while(e<t.length&&'”"’*]'.includes(t[e]))e++;
+    if('。？！'.includes(c)?e<t.length:(/\s/.test(t[e]||'')&&/[\s]+[A-Z0-9「『“"\[\u3040-\u9fff]/.test(t.slice(e,e+3)))){r.push(t.slice(a,e).trim());a=e;i=e-1}}
+  if(t.slice(a).trim())r.push(t.slice(a).trim());return r;
+}
+function slide(){
+  const s=doc.s[R.i];$('pg').textContent=s.key;$('ttl').innerHTML=cjk(esc(s.title));$('name').textContent=doc.title;
+  const c=$('cue');c.hidden=!R.short;c.textContent=s.why?T('Short version: {0}',s.why):T('Short version');
+  $('text').innerHTML=s.body.map(b=>'<p>'+(S.lines=='1'?cutUp(b).map(x=>`<span class="s">${inline(x)}</span>`).join(''):inline(b))+'</p>').join('')+(s.after?`<p class="dir">${inline(s.after)}</p>`:'');
+  $('text').scrollTop=0;ry=0;rh=here();wait=0;fit();segs();tick();
+}
+function fit(){
+  const t=$('text');$('mbar').hidden=true;t.style.fontSize=S.size+'px';
+  const over=()=>t.scrollHeight>t.clientHeight+1;
+  if(S.fit=='1'&&over()){let z=S.size;while(z>20&&over()){z-=1;t.style.fontSize=z+'px'}}
+  if(over()){
+    if(S.auto=='1')t.style.fontSize=S.size+'px'; // it scrolls anyway, so keep it easy to read
+    $('mbar').hidden=false}
+  autoTxt();moreTxt();
+}
+function moreTxt(){const t=$('text');if(t.scrollHeight<=t.clientHeight+1)return;$('more').textContent=t.scrollTop+t.clientHeight>=t.scrollHeight-4?T('Back to top'):T('More below')}
+const autoTxt=()=>{$('bAuto').textContent=S.auto=='1'?T('Auto-scroll on'):T('Auto-scroll off');$('bAuto').setAttribute('aria-pressed',S.auto=='1')};
+// Moves the text so that the words due now sit about a third of the way down. A hand on the text stops it; it then carries on from there.
+let rolling=false,ry=0,rh=0,held=false,wait=0;
+const canRoll=()=>R.on&&!R.paused&&S.auto=='1'&&R.tgt>0&&!$('mbar').hidden&&!document.querySelector('dialog[open]');
+function roll(){
+  if(!canRoll()){rolling=false;return}
+  requestAnimationFrame(roll);
+  const t=$('text'),H=t.scrollHeight,V=t.clientHeight,h=here(),dt=Math.max(0,h-rh);rh=h;
+  if(Math.abs(t.scrollTop-ry)>3)wait=Date.now()+1200; // moved by hand
+  if(held||Date.now()<wait){ry=t.scrollTop;return}
+  const to=H-V,end=R.tgt*(1-.65*V/H),rate=H/R.tgt;
+  if(h<R.tgt*.35*V/H||ry>=to)return;
+  ry=Math.min(to,ry+dt*Math.min(2*rate,Math.max(.5*rate,(to-ry)/Math.max(end-h,.5))));t.scrollTop=ry;
+}
+function kick(){if(!rolling&&canRoll()){rolling=true;rh=here();ry=$('text').scrollTop;requestAnimationFrame(roll)}}
+function segs(){
+  const end=finish(),tot=Math.max(S.slot,end,1),w=100*end/tot;
+  $('segs').style.width=w+'%';$('mark').style.left=100*S.slot/tot+'%';
+  $('segs').innerHTML=doc.s.map((s,j)=>{const v=j==R.i?Math.max(dur(j),here()):R.spent[j]??dur(j);
+    if(j!=R.i&&!R.spent[j]&&(j<R.i?R.on:out(j)))return'<i class="cut"></i>';if(v<=0)return'';
+    return`<i class="${j==R.i?'now':R.spent[j]?'past':''}" style="flex-grow:${v.toFixed(1)}">${j==R.i?`<b style="width:${Math.min(100,100*here()/Math.max(v,1))}%"></b>`:''}</i>`}).join('');
+}
+let shown='',demo='',noWake=false;
+function tick(){
+  const e=now(),h=here(),n=nextOf(R.i),live=R.on&&!R.paused;
+  if(live){plan(false);kick()}
+  const n2=nextOf(R.i),gone=[];for(let j=R.i+1;j<(n2<0?doc.s.length:n2);j++)if(R.auto.includes(j)&&n2>=0)gone.push(j);
+  const due=R.tgt>0&&h>=R.tgt&&R.on&&n2>=0;
+  if(live&&due){const k=gone.length?'skip':'next';
+    if(!R.rung){R.rung=1;R.rangSkip=!!gone.length;ring(k)}
+    else if(gone.length&&!R.rangSkip){R.rangSkip=true;ring('skip')}
+    else if(R.rung==1&&h>=R.tgt+20){R.rung=2;ring(k)}}
+  const end=finish(),txt=fmt(Math.floor(e));
+  if(txt!==shown){shown=txt;$('time').innerHTML=[...txt].map(c=>c==':'?'<i>:</i>':`<span>${c}</span>`).join('');if(R.on)segs()}
+  $('time').className=e>S.slot?'late':'';
+  const late=end>S.slot+5,left=S.slot-e,p=$('pace');p.className=end>S.slot+60||left<0?'late':'';
+  p.innerHTML=(R.paused?T('Paused. '):'')+(R.speed>1?T('10× preview. '):'')+(R.on?(left>=0?T('{0} left',fmt(left)):T('{0} over',fmt(-left))):T('Slot {0}',fmt(S.slot)))+`<small>${late?T('Ends about {0}, {1} over',fmt(end),fmt(end-S.slot)):T('Ends about {0}',fmt(end))}</small>`;
+  $('bPause').textContent=R.paused?T('Resume'):T('Pause');$('ctl').style.visibility=R.on?'visible':'hidden';$('bEnd').hidden=!R.paused;
+  const b=$('next');let cls='',nk,nn,nt='',ns='';
+  if(!R.on){nk=noWake?T('This page can’t keep the screen on here. Set Auto-Lock to Never before you start.'):R.i?T('Clock starts at 0:00'):'';nn=T('Start');nt=R.i?T('from {0}',doc.s[R.i].key):''}
+  else if(n2<0){nk=T('Last slide');nn=T('Finish');nt=T('Stops the clock')}
+  else{nk=!R.tgt?'':due?(h-R.tgt<4?T('Time to move on'):T('{0} over here',fmt(h-R.tgt))):T('{0} left here',fmt(Math.ceil(R.tgt-h)));nn=doc.s[n2].key;nt=doc.s[n2].title;
+    if(gone.length)ns=T('Skip {0}','<s>'+cjk(esc(gone.length>1?gone.map(j=>doc.s[j].key).join(', '):doc.s[gone[0]].key+' '+doc.s[gone[0]].title))+'</s>');cls=due?(gone.length?'skip':'go'):''}
+  if(demo){cls=demo;if(demo=='skip'&&!ns)ns=T('Skip {0}','<s>'+T('this one')+'</s>')}
+  if(b.className!==cls)b.className=cls;
+  const put=(id,v,html)=>{const x=$(id);if(x._v!==v){x._v=v;html?x.innerHTML=v:x.textContent=v}};
+  put('nk',nk);put('nn',nn);put('nt',cjk(esc(nt)),1);put('ns',ns,1);$('ns').hidden=!ns;
+  b.style.setProperty('--p',R.on&&R.tgt?Math.min(100,100*h/R.tgt).toFixed(1):0);
+  $('bBack').disabled=prevOf(R.i)<0;$('bBack').style.opacity=prevOf(R.i)<0?.4:1;
+  const any=$('bAny');any.hidden=!(R.on&&gone.length);if(gone.length){const g=T('Show {0}',doc.s[gone[0]].key);if(any.textContent!==g)any.textContent=g;any._j=gone[0]}
+}
+
+/* ---------- moving ---------- */
+let last=0;
+function start(speed=1){const i=speed>1?0:R.i;R=fresh(speed);R.i=i;R.on=true;R.t0=Date.now();R.enter=0;audio();awake();enter(i,true)}
+function next(){const t=Date.now();if(t-last<450)return;last=t;audio();
+  if(!R.on)return start();if(R.paused)pause();const n=nextOf(R.i);if(n<0)return stop();for(let j=R.i+1;j<n;j++)if(!R.spent[j])R.passed=uni(R.passed,[j]);enter(n)}
+function back(){const t=Date.now();if(t-last<300)return;last=t;const p=prevOf(R.i);if(p>=0)enter(p,true)}
+function pause(){if(!R.on)return;if(R.paused){R.t0=Date.now();R.paused=false;audio()}else{R.acc=now();R.paused=true}keepRun();tick()}
+let before=null;
+function stop(){
+  R.spent[R.i]=here();const tot=now(),r=R;
+  const rows=doc.s.map((s,j)=>({s,a:r.spent[j],t:r.tgts[j]})).filter(x=>x.a>=3);
+  if(r.speed==1&&rows.length){before={id:lib.cur,last:me().last||null};me().last={...me().last,...Object.fromEntries(rows.map(x=>[x.s.key,Math.round(x.a)]))};touch(lib.cur)}
+  R=fresh();keepRun();enter(0,true);
+  document.querySelector('.rsum').innerHTML=`<div><b>${fmt(tot)}</b><span>${T('total')}</span></div><div><b>${fmt(tot-S.slot)}</b><span>${tot>S.slot?T('over the slot'):T('against the slot')}</span></div><div><b>${rows.length}</b><span>${T('slides shown')}</span></div>`;
+  $('rActs').hidden=r.speed>1;$('cp').hidden=true;$('rMsg').textContent=T(r.speed>1?'This was a 10× preview, so its times were not saved.':'Saved as your last run. The second column is time over or under the cue.');
+  $('rlist').innerHTML=rows.map(x=>{const d=x.t?x.a-x.t:0;return`<div class="rn"><span class="n">${esc(x.s.key)}</span><span>${cjk(esc(x.s.title))}</span><span>${fmt(x.a)}</span><span class="${d>10?'over':''}">${x.t?(d>=0?'+':'')+fmt(d):''}</span></div>`}).join('');
+  $('dRun').showModal();
+}
+function retimed(){ // the script text again, with [m:ss] rewritten from the last run
+  const old=S.basis;S.basis='last';raw.q=ratio();let t=0,k=0;const strict=src(me()).split('\n').some(l=>head(l));
+  const r=src(me()).split('\n').map(l=>{if(!strict||!head(l))return l;const at=fmt(t);t+=raw(k++);return/\d{1,3}:\d\d/.test(l)?l.replace(/\d{1,3}:\d\d/,at):l}).join('\n');S.basis=old;return r}
+
+/* ---------- screen lock ---------- */
+let wl=null,wakeMsg='',whereMsg=$('where').textContent;
+async function awake(){if(wl&&!wl.released)return;try{wl=await navigator.wakeLock.request('screen');noWake=false;wakeMsg='This page is keeping the screen awake.';$('wake').textContent=T(wakeMsg)}catch{noWake=true;wakeMsg='This page cannot keep the screen awake here. Before you present, set Auto-Lock to Never in the iPad’s Settings, under Display & Brightness.';$('wake').textContent=T(wakeMsg)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){awake();tick()}});
+
+/* ---------- sheets ---------- */
+function list(){
+  const keep=doc.s.reduce((a,s,j)=>a+raw(j),0),end=finish();
+  $('sum').innerHTML=`<div><b>${fmt(keep)}</b><span>${T('every slide')}</span></div><div><b>${fmt(end)}</b><span>${R.on?T('on course to end'):T('with cuts')}</span></div><div><b>${fmt(S.slot)}</b><span>${T('slot')}</span></div>`;
+  $('list').innerHTML=doc.s.map((s,j)=>{const x=st(j),l=x=='keep'?T('Keep'):x=='skip'?(S.lang=='zh'?ZH['s.skip']:'Skip'):s.kind=='trim'?T('Shorten if late'):T('Skip if late');
+    return`<div class="sl ${j==R.i?'here':''} ${!R.spent[j]&&(out(j)||R.passed.includes(j))?'out':''}"><button class="n" data-go="${j}" tabindex="-1" aria-hidden="true">${esc(s.key)}</button><button class="t" data-go="${j}">${cjk(esc(s.title))}</button><span class="d">${fmt(R.spent[j]||raw(j))}</span><button class="st ${x=='keep'?'':'set'}" data-st="${j}" aria-label="${esc(T('{0}: {1}. Tap to change.',s.key,l))}">${l}</button></div>`}).join('');
+}
+function sets(){
+  document.documentElement.dataset.theme=S.theme;
+  $('oSlot').textContent=fmt(S.slot);$('oWpm').textContent=S.wpm;$('oSize').textContent=S.size;
+  document.querySelectorAll('.seg[data-k] button').forEach(b=>b.setAttribute('aria-pressed',String(S[b.parentNode.dataset.k])==b.dataset.v));
+  $('rWpm').hidden=S.basis=='script';const l=Object.keys(me().last||{}).length;document.querySelector('[data-v=last]').disabled=!l;document.querySelector('[data-v=last]').style.opacity=l?1:.4;
+  $('bNote').textContent=T({len:'Estimated from how much there is to say.',script:'The gaps between the times written in the script.',last:'What you actually took, {0} slides timed.'}[S.basis],l);autoTxt();
+  $('bPing').textContent=S.ping=='off'?T('Ping off'):T('Ping on');$('bPing').setAttribute('aria-pressed',S.ping!='off');
+}
+const nSl=n=>T(n==1?'{0} slide':'{0} slides',n);
+function libs(){
+  $('lib').innerHTML=Object.values(lib.scripts).map(s=>{const p=parse(src(s)),c=s.id==lib.cur;return`<div class="row"><button class="pick" data-pick="${esc(s.id)}"><b>${cjk(esc(p.title))}</b><small>${nSl(p.s.length)}${c?T(', ')+T('open now'):''}</small></button>${s.id==SID?(s.text!=null?`<button class="act" data-reset="1">${T('Restore original')}</button>`:''):`<button class="act" data-del="${esc(s.id)}">${T('Delete')}</button>`}</div>`}).join('');
+}
+function check(){const p=parse($('ed').value),t=p.s.filter(s=>s.at!=null).length,c=p.s.filter(s=>s.kind).length;
+  $('chk').textContent=p.s.length?p.title+T(': ')+[nSl(p.s.length),t?T('{0} with times',t):T('no times, so length is used'),T('{0} that can be cut or shortened',c)].join(T(', '))+T('.'):T('No slides found yet. The script format guide below shows how to write them.');$('bSave').disabled=$('bNew').disabled=!p.s.length;return p}
+function relay(){raw.q=ratio();const t=R.on;if(t){plan(true);R.tgt=dur(R.i)>0?Math.max(5,dur(R.i)):0;R.rung=here()>=R.tgt?2:0;keepRun();slide()}else enter(R.i,true);sets()}
+function edited(text){
+  const o=doc,k=o.s[R.i].key;me().text=text;touch(lib.cur);open();raw.q=ratio();
+  const at=j=>doc.s.findIndex(s=>s.key==o.s[j].key),map=x=>Object.fromEntries(Object.entries(x).map(([j,v])=>[at(+j),v]).filter(x=>x[0]>=0)),h=here();
+  const i=doc.s.findIndex(s=>s.key==k);
+  if(R.on){R.spent=map(R.spent);R.tgts=map(R.tgts);R.passed=R.passed.map(at).filter(j=>j>=0)}
+  R.auto=[];R.trim=[];R.i=i<0?Math.min(R.i,doc.s.length-1):i;if(R.on){R.spent[R.i]=h;R.enter=now()}relay();
+}
+function use(id){lib.cur=id;save('cue.lib',lib);R=fresh();keepRun();open();raw.q=ratio();enter(0,true);sets()}
+
+$('next').onclick=next;$('bBack').onclick=back;$('bAny').onclick=e=>{const j=e.currentTarget._j;R.auto=R.auto.filter(x=>x!=j);R.passed=R.passed.filter(x=>x!=j);enter(j,true)};
+$('bPause').onclick=pause;$('bEnd').onclick=stop;
+$('bSlides').onclick=$('strip').onclick=()=>{list();$('dSlides').showModal();$('list').querySelector('.here')?.scrollIntoView({block:'center'})};
+$('bSet').onclick=()=>{sets();$('dSet').showModal()};
+$('bScripts').onclick=()=>{
+  libs();const full=load('cue.draft',null)??src(me()),ed=$('ed');ed.value=full;check();$('dScripts').showModal();$('dScripts').scrollTop=0;
+  // open the box at the slide on screen
+  let p=0;for(const l of full.split('\n')){const h=head(l);if(h&&'p.'+h.pg==doc.s[R.i].key)break;p+=l.length+1}
+  if(p<full.length){const hh=ed.style.height;ed.style.height='0px';ed.value=full.slice(0,p);const y=ed.scrollHeight;ed.value=full;ed.style.height=hh;ed.scrollTop=Math.max(0,y-44)}
+};
+document.addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c)c.closest('dialog').close();else if(e.target.tagName=='DIALOG'){const r=e.target.getBoundingClientRect();if(e.clientX>r.right)e.target.close()}});
+$('list').onclick=e=>{const g=e.target.closest('[data-go]'),s=e.target.closest('[data-st]');
+  if(g){$('dSlides').close();const j=+g.dataset.go;R.auto=R.auto.filter(x=>x!=j);enter(j,true)}
+  if(s){const j=+s.dataset.st,k=doc.s[j].key,x=st(j);me().st={...me().st,[k]:{keep:'long',long:'skip',skip:'keep'}[x]};touch(lib.cur);R.auto=[];R.trim=[];plan(true);segs();tick();const y=$('dSlides').scrollTop;list();$('dSlides').scrollTop=y}};
+$('dSet').onclick=e=>{const n=e.target.closest('[data-n]'),v=e.target.closest('.seg[data-k] button');
+  if(n){const k=n.dataset.n,lim={slot:[60,10800],wpm:[70,220],size:[20,56]}[k];S[k]=Math.min(lim[1],Math.max(lim[0],S[k]+ +n.dataset.d));keepS();R.auto=[];R.trim=[];relay()}
+  if(v){const k=v.parentNode.dataset.k;S[k]=v.dataset.v;keepS();if(k=='lang'){words();$('where').textContent=T(whereMsg);$('wake').textContent=wakeMsg&&T(wakeMsg);sets();slide()}else if(k=='theme'||k=='auto'){autoTxt();sets()}else if(k=='ping'){sets();if(S.ping!='off')ring('next')}else{if(k=='basis'){R.auto=[];R.trim=[]}relay()}}};
+$('bPing').onclick=()=>{if(S.ping=='off')S.ping=S.was||'soft';else{S.was=S.ping;S.ping='off'}keepS();sets();if(S.ping!='off')ring('next')};
+const show=k=>{demo=k=='skip'?'skip':'go';ring(k);tick();clearTimeout(show.t);show.t=setTimeout(()=>{demo='';tick()},1800)};
+$('tNext').onclick=()=>show('next');$('tSkip').onclick=()=>show('skip');
+$('bFast').onclick=()=>{$('dSet').close();start(10)};
+$('more').onclick=()=>{const t=$('text');t.scrollTop+t.clientHeight>=t.scrollHeight-4?t.scrollTo({top:0,behavior:'smooth'}):t.scrollBy({top:t.clientHeight*.8,behavior:'smooth'})};$('text').onscroll=moreTxt;
+{const x=$('text'),up=()=>{if(held){held=false;wait=Date.now()+600}};x.addEventListener('touchstart',()=>held=true,{passive:true});x.addEventListener('mousedown',()=>held=true);for(const e of['touchend','touchcancel'])x.addEventListener(e,e2=>{if(!e2.touches.length)up()},{passive:true});addEventListener('mouseup',up)}
+$('bAuto').onclick=()=>{S.auto=S.auto=='1'?'0':'1';keepS();autoTxt()};
+$('ed').oninput=()=>{save('cue.draft',$('ed').value);check()};
+const done=()=>{save('cue.draft',null);$('dScripts').close()};
+$('bSave').onclick=()=>{edited($('ed').value);done()};
+$('bTake').onclick=async()=>{const e=$('ed');try{await navigator.clipboard.writeText(e.value);$('chk').textContent=T('Copied.')}catch{e.focus();e.select();$('chk').textContent=T('Copying was blocked. The text is selected, so you can copy it from here.')}};
+$('bNew').onclick=()=>{const id='s'+Date.now().toString(36);lib.scripts[id]={id,text:$('ed').value,updated:0};touch(id);use(id);done()};
+const guide=()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('dHelp').showModal();$('dHelp').scrollTop=0;document.activeElement?.blur()};
+$('bHelp').onclick=guide;
+const hash=()=>{if(location.hash=='#format')guide()};addEventListener('hashchange',hash);
+$('dHelp').addEventListener('close',()=>{if(location.hash=='#format')location.hash=''});
+document.querySelectorAll('[data-ex]').forEach(b=>b.onclick=async()=>{const x=b.closest('[data-l]').querySelector('.ex');try{await navigator.clipboard.writeText(x.textContent);$('exMsg').textContent=T('Copied. Paste it into the Script box and change the words.')}catch{getSelection().selectAllChildren(x);$('exMsg').textContent=T('Copying was blocked. The text is selected, so you can copy it from here.')}});
+$('bBlank').onclick=()=>{$('ed').value='';check();$('ed').focus()};
+$('fi').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('ed').value=await f.text();save('cue.draft',$('ed').value);check();e.target.value=''};
+$('lib').onclick=e=>{const p=e.target.closest('[data-pick]'),d=e.target.closest('[data-del]'),r=e.target.closest('[data-reset]');
+  if(p){if(R.on&&p.dataset.pick!=lib.cur&&!p._sure){p._sure=1;p.querySelector('small').textContent=T('The clock is running. Tap again to stop it and switch.');return}if(p.dataset.pick!=lib.cur)use(p.dataset.pick);done()}
+  if(d){if(!d._sure){d._sure=1;d.textContent=T('Tap again to delete');return}const id=d.dataset.del;delete lib.scripts[id];wantSync.delete(id);save('cue.lib',lib);colx?.db.doc('scripts/'+id).delete().catch(()=>{});if(lib.cur==id)use(SID);libs();$('ed').value=src(me());check()}
+  if(r){delete lib.scripts[SID].text;touch(SID);if(lib.cur==SID)use(SID);libs();$('ed').value=src(me());check()}};
+$('bUse').onclick=()=>{S.basis='last';keepS();relay();$('rMsg').textContent=T('The cues now follow these times. Slides you did not reach are estimated at the same speed.')};
+$('bCopy').onclick=async()=>{const t=retimed();try{await navigator.clipboard.writeText(t);$('rMsg').textContent=T('Copied.')}catch{const c=$('cp');c.hidden=false;c.value=t;c.focus();c.select();$('rMsg').textContent=T('Copying was blocked. The text is selected below, so you can copy it from there.')}};
+$('bDrop').onclick=()=>{if(before&&lib.scripts[before.id]){lib.scripts[before.id].last=before.last||{};touch(before.id);before=null;if(S.basis=='last'&&!Object.keys(me().last||{}).length)S.basis='len';relay()}$('dRun').close()};
+addEventListener('keydown',e=>{if(document.querySelector('dialog[open]')||/TEXTAREA|INPUT/.test(e.target.tagName)||e.metaKey||e.ctrlKey)return;
+  if(['ArrowRight','PageDown',' ','Enter'].includes(e.key)){if(/^(Enter| )$/.test(e.key)&&e.target.tagName=='BUTTON'&&e.target.id!='next')return;e.preventDefault();if(!e.repeat)next()}
+  if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();if(!e.repeat)back()}});
+let tx=null;$('notes').addEventListener('touchstart',e=>{const t=e.touches[0];tx=e.touches.length==1&&t.clientX>32?[t.clientX,t.clientY]:null},{passive:true});
+$('notes').addEventListener('touchend',e=>{if(!tx)return;const t=e.changedTouches[0],dx=t.clientX-tx[0],dy=t.clientY-tx[1];tx=null;if(Math.abs(dx)>90&&Math.abs(dx)>2.5*Math.abs(dy)&&R.on)dx<0?next():back()},{passive:true});
+const de=document.documentElement,rf=de.requestFullscreen||de.webkitRequestFullscreen;
+if(rf&&(document.fullscreenEnabled||document.webkitFullscreenEnabled)){$('rFull').hidden=false;$('bFull').onclick=()=>{try{const p=(document.fullscreenElement||document.webkitFullscreenElement)?(document.exitFullscreen||document.webkitExitFullscreen).call(document):rf.call(de);p?.catch?.(()=>{})}catch{}$('dSet').close()}}
+
+/* ---------- start up ---------- */
+R=fresh();open();raw.q=ratio();
+const old=load('cue.run',null);
+if(old?.on&&old.id==lib.cur&&old.i<doc.s.length&&(old.paused||Date.now()-old.t0<3*36e5)){delete old.id;R={...fresh(),...old};slide()}else enter(0,true);
+words();sets();slide();hash();awake();setInterval(tick,200);setInterval(()=>R.on&&keepRun(),5000);
+new ResizeObserver(()=>fit()).observe($('notes'));document.fonts?.ready.then(fit);
+document.fonts?.addEventListener?.('loadingdone',fit);
+
+/* ---------- same scripts on every device ---------- */
+(async()=>{try{
+  const db=await self.claude?.use?.('db');if(!db)return;colx={db};whereMsg='Saved to this page on your claude.ai account, so your other devices get it too.';$('where').textContent=T(whereMsg);
+  db.collection('scripts').onSnapshot(q=>{
+    const seen=new Set;let hit=false;
+    q.docs.forEach(d=>{const x=d.data();if(!x?.id)return;seen.add(x.id);const l=lib.scripts[x.id];
+      if(!l||(x.updated||0)>(l.updated||0)){lib.scripts[x.id]={...JSON.parse(JSON.stringify(x)),synced:true};if(x.id==lib.cur)hit=true}else l.synced=true});
+    if(!q.metadata?.fromCache)for(const s of Object.values(lib.scripts)){
+      if(seen.has(s.id)){const r=q.docs.find(d=>d.data()?.id==s.id)?.data();if((s.updated||0)>(r?.updated||0))wantSync.add(s.id)}
+      else if(s.synced&&s.id!=SID&&!wantSync.has(s.id)&&!(R.on&&s.id==lib.cur)){delete lib.scripts[s.id];if(s.id==lib.cur){lib.cur=SID;hit=true}}
+      else if(s.updated)wantSync.add(s.id)}
+    save('cue.lib',lib);if(hit&&!R.on)use(lib.cur);if(wantSync.size)push();if($('dScripts').open)libs();
+  },()=>{});
+}catch{}})();
+}
+</script>
+</body></html>
