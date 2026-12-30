@@ -102,6 +102,9 @@ describe('1. Script syntax & HTML structural integrity', () => {
     assert.match(HTML, /<span id="segs" aria-hidden="true"><\/span>/);
     assert.match(HTML, /<span id="mark" aria-hidden="true"><\/span>/);
     assert.match(HTML, /@media \(prefers-reduced-motion:reduce\)\{.*#flash\.on\{opacity:1\}\}/);
+    assert.match(MAIN_JS, /function enter\([^)]*\)\{[\s\S]*?if\(R\.on\)keepRun\(\);slide\(\);/);
+    assert.doesNotMatch(MAIN_JS, /\$\('bSave'\)\.onclick=\(\)=>\{\s*clearTimeout\(chkT\);clearTimeout\(draftT\);draftDirty=false;/);
+    assert.doesNotMatch(MAIN_JS, /\$\('bNew'\)\.onclick=\(\)=>\{\s*clearTimeout\(chkT\);clearTimeout\(draftT\);draftDirty=false;/);
   });
 });
 

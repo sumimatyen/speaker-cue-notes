@@ -653,7 +653,7 @@ function enter(j,quiet){
   R.short=R.trim.includes(j);R.i=j;R.enter=now();plan(true);
   const left=finish()-now(),room=S.slot-now(),f=left>0?Math.min(1,Math.max(.7,room/left)):1;
   R.tgt=dur(j)>0?Math.max(5,dur(j)*f):0;R.tgts[j]=R.tgt;R.rung=here()>=R.tgt?2:0;R.rangSkip=false;
-  keepRun();slide();
+  if(R.on)keepRun();slide();
   if(ready){const s=doc.s[j];say(s.key+' '+slTitle(s))}
   if(R.on&&R.short&&!quiet){ring('skip');say($('cue').textContent,true)}
 }
@@ -920,16 +920,18 @@ $('bAuto').onclick=()=>{S.auto=S.auto=='1'?'0':'1';keepS();autoTxt();fit();kick(
 $('ed').oninput=()=>{clearPending();draftDirty=true;clearTimeout(chkT);chkT=setTimeout(check,150);clearTimeout(draftT);draftT=setTimeout(flushDraft,350)};
 const done=()=>{clearTimeout(draftT);draftDirty=false;clearPending();save('cue.draft',null);$('dScripts').close()};
 $('bSave').onclick=()=>{
-  clearTimeout(chkT);clearTimeout(draftT);draftDirty=false;
+  clearTimeout(chkT);clearTimeout(draftT);
   const text=$('ed').value,cur=me(),prevText=cur.text,prevUpd=cur.updated;
   cur.text=text;cur.updated=Date.now();
   const res=saveLib();
   if(!res.ok){
     if(res.quota){
       if(prevText===undefined)delete cur.text;else cur.text=prevText;cur.updated=prevUpd;
+      draftDirty=true;
       const msg=T('Storage is full. Your changes could not be saved — copy your text or delete an old script.');
       $('chk').textContent=msg;say(msg,true);return;
     }
+    draftDirty=true;
     edited(text,true);
     const msg=T('Browser storage is blocked here. Your changes could not be saved — copy your text to keep it.');
     $('chk').textContent=msg;say(msg,true);return;
@@ -939,16 +941,18 @@ $('bSave').onclick=()=>{
 $('bTake').onclick=async()=>{const e=$('ed');try{await navigator.clipboard.writeText(e.value);$('chk').textContent=T('Copied.')}catch{e.focus();e.select();$('chk').textContent=T('Copying was blocked. The text is selected, so you can copy it from here.')}};
 $('bCorruptCopy').onclick=async()=>{if(!corruptLibRaw)return;try{await navigator.clipboard.writeText(corruptLibRaw);$('chk').textContent=T('Copied.')}catch{$('ed').value=corruptLibRaw;$('ed').focus();$('ed').select();$('chk').textContent=T('Copying was blocked. The text is selected, so you can copy it from here.')}};
 $('bNew').onclick=()=>{
-  clearTimeout(chkT);clearTimeout(draftT);draftDirty=false;
+  clearTimeout(chkT);clearTimeout(draftT);
   const text=$('ed').value,id=newId();
   lib.scripts[id]={id,text,updated:Date.now()};
   const res=saveLib();
   if(!res.ok){
     if(res.quota){
       delete lib.scripts[id];
+      draftDirty=true;
       const msg=T('Storage is full. Your changes could not be saved — copy your text or delete an old script.');
       $('chk').textContent=msg;say(msg,true);return;
     }
+    draftDirty=true;
     use(id,true);libs();
     const msg=T('Browser storage is blocked here. Your changes could not be saved — copy your text to keep it.');
     $('chk').textContent=msg;say(msg,true);return;
